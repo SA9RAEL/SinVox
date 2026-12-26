@@ -313,7 +313,7 @@ class NativeBridge(QObject):
                     if control.is_set():raise InterruptedError()
                     write_wav(pcm,sr,out,bits if fmt=='wav' else 16,ch)
                     if video:
-                        copied=mux_video(src,pcm,temp,end,control.is_set)
+                        copied=mux_video(src,pcm,temp,end,control.is_set,lambda v:self.emit('videoExportProgress',v))
                         self.emit('videoExportProgress',1)
                     elif fmt=='mp3':
                         self.emit('exportProgress','encode',0);run([ffmpeg_path(),'-v','error','-y','-i',pcm,'-c:a','libmp3lame','-b:a',f'{bitrate}k',temp],control.is_set)
@@ -351,7 +351,8 @@ class NativeBridge(QObject):
                 if p:self.import_audio(p,a[1])
             elif cmd=='saveProjectFile':
                 p=self.save_target('Save new project','SinVox.sinvox','SinVox (*.sinvox)')
-                if p:self.job(lambda:(self.lib.save_project(json.loads(a[1]),a[2],p),self.emit('projectFileSaved',p.name)),['error'])
+                if p and (not p.exists() or self.confirm('Replace project?','Replace the existing SinVox project folder with this saved version?')):
+                    self.job(lambda:(self.lib.save_project(json.loads(a[1]),a[2],p,overwrite=True),self.emit('projectFileSaved',p.name)),['error'])
             elif cmd=='openProjectFile':
                 p=QFileDialog.getExistingDirectory(self.window,'Open .sinvox folder')
                 if p:

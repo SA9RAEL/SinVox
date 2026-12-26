@@ -30,10 +30,11 @@ class CoreTest(unittest.TestCase):
    p=self.lib.output/f'{bits}.wav';write_wav(p,48000,a,bits,1)
    sr,data=wavfile.read(p);self.assertEqual((sr,len(data)),(48000,48000))
  def test_portable(self):
-  p={'tracks':[{'clips':[{'id':self.id}]}]};target=self.lib.root/'test.sinvox'
+  p={'name':'Fixture','text':'','speed':'1','span':5,'view':0,'tracks':[{'name':'Voice','clips':[{'id':self.id,'at':0,'in':0,'len':2,'name':'Fixture'}]}]};target=self.lib.root/'test.sinvox'
   self.lib.save_project(p,'',target);q,_=self.lib.open_project(target)
   self.assertNotEqual(q['tracks'][0]['clips'][0]['id'],self.id)
   self.assertEqual(self.lib.ref(q['tracks'][0]['clips'][0]['id']).read_bytes(),self.lib.ref(self.id).read_bytes())
+  self.lib.save_project(p,'',target,overwrite=True);self.assertTrue((target/'Project.json').is_file())
  def test_lufs(self):
   sr=48000;t=np.arange(sr*2)/sr;a=np.sin(2*np.pi*997*t)*.7079
   # Stereo reference, calibrated near -3 LUFS at this amplitude.

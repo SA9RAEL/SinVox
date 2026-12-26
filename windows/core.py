@@ -1,6 +1,6 @@
 """Platform-neutral Windows audio/project engine. All assets remain local."""
 from __future__ import annotations
-import json, math, os, re, shutil, subprocess, tempfile, uuid
+import json, math, os, re, shutil, subprocess, tempfile, uuid, queue, threading
 from pathlib import Path
 from fractions import Fraction
 import numpy as np
@@ -27,7 +27,7 @@ def atomic_text(path,text):
     finally: temp.unlink(missing_ok=True)
 def valid_file(p):
     p=Path(p)
-    if not p.is_file() or p.is_symlink():raise ValueError("Missing file or unsafe link")
+    if not p.is_file() or p.is_symlink() or getattr(p,'is_junction',lambda:False)():raise ValueError("Missing file or unsafe link")
     return p
 def normalize(a):
     a=np.asarray(a)
@@ -77,14 +77,49 @@ def probe_video(path):
     if not st:raise ValueError("File has no video")
     duration=number(data.get('format',{}).get('duration',st.get('duration',0)),.01,28800)
     return duration,st.get('codec_name','')
-def mux_video(source,pcm,target,end,cancel=lambda:False):
+def ffmpeg_progress(argv,duration,progress,cancel):
+    """Read actual encoded timestamps. No fabricated percentage; cancel the child safely."""
+    messages=queue.Queue()
+    with tempfile.TemporaryFile() as err:
+        p=subprocess.Popen([str(x) for x in argv],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=err,text=True,encoding='utf8',errors='replace',
+                           creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        def read():
+            try:
+                for line in p.stdout:messages.put(line.strip())
+            finally:messages.put(None)
+        threading.Thread(target=read,daemon=True).start()
+        try:
+            while True:
+                if cancel():p.terminate();p.wait(timeout=5);raise InterruptedError("Cancelled")
+                try:line=messages.get(timeout=.15)
+                except queue.Empty:continue
+                if line is None:break
+                if line.startswith('out_time_us='):
+                    try:progress(min(.99,max(0,int(line.split('=')[1])/1e6/duration)))
+                    except ValueError:pass
+            if p.wait():err.seek(0);raise RuntimeError(err.read(8192).decode('utf8','replace'))
+            progress(1)
+        finally:
+            if p.poll() is None:p.kill();p.wait()
+def mux_video(source,pcm,target,end,cancel=lambda:False,progress=lambda _:None):
     _,codec=probe_video(source)
-    flags=[ffmpeg_path(),'-v','error','-y','-i',source,'-i',pcm,'-map','0:v:0','-map','1:a:0','-c:a','aac','-b:a','256k','-t',str(end),'-movflags','+faststart']
+    flags=[ffmpeg_path(),'-v','error','-nostats','-progress','pipe:1','-y','-i',source,'-i',pcm,'-map','0:v:0','-map','1:a:0','-c:a','aac','-b:a','256k','-t',str(end),'-movflags','+faststart']
     if codec in ('h264','hevc'):
-        try:run(flags+['-c:v','copy',target],cancel);return True
+        try:ffmpeg_progress(flags+['-c:v','copy',target],end,progress,cancel);return True
         except InterruptedError:raise
         except RuntimeError:pass
-    run(flags+['-c:v','libx264','-preset','medium','-crf','18',target],cancel)
+    # Prefer a real hardware encoding attempt only when a compatible encoder is available.
+    # Availability in -encoders is not evidence of working GPU hardware; a failed
+    # initialization is handled by a safe CPU fallback.
+    try:encoders=run([ffmpeg_path(),'-hide_banner','-encoders'],cancel).decode('utf8','replace')
+    except RuntimeError:encoders=''
+    candidates=[('h264_nvenc',['-preset','p5','-cq','19','-b:v','0']),('h264_qsv',['-global_quality','20']),('h264_amf',['-quality','quality','-rc','cqp','-qp_i','20','-qp_p','20'])]
+    for encoder,opt in candidates:
+        if encoder not in encoders:continue
+        try:ffmpeg_progress(flags+['-c:v',encoder,*opt,target],end,progress,cancel);return False
+        except InterruptedError:raise
+        except RuntimeError:continue
+    ffmpeg_progress(flags+['-c:v','libx264','-preset','medium','-crf','18',target],end,progress,cancel)
     return False
 def db(x):return 20*math.log10(max(1e-7,float(x)))
 def gain(x):return 10**(float(x)/20)
@@ -230,6 +265,29 @@ def write_wav(path,sr,a,bits=16,channels=2):
         a24=np.round(np.clip(x,-1,1)*8388607).astype(np.int32).reshape(-1)
         values=np.column_stack((a24&255,(a24>>8)&255,(a24>>16)&255)).astype(np.uint8)
         with wave.open(str(path),'wb') as w:w.setnchannels(channels);w.setsampwidth(3);w.setframerate(sr);w.writeframes(values.tobytes())
+def validate_project(project):
+    if not isinstance(project,dict) or not isinstance(project.get('name'),str) or not 1<=len(project['name'])<=512:raise ValueError("Invalid project name")
+    if not isinstance(project.get('text'),str) or len(project['text'])>1_000_000:raise ValueError("Invalid script")
+    number(project.get('span',5),.25,28800);number(project.get('view',0),0,28800)
+    if str(project.get('speed','1')) not in ('.8','0.8','1','1.2'):raise ValueError("Unsupported speed")
+    if project.get('loop') and project['loop'].get('range') is not None:
+        a,b=project['loop']['range'];number(a,0,28800);number(b,a+.000001,28800)
+    tracks=project['tracks']
+    if not 1<=len(tracks)<=64:raise ValueError("Invalid tracks")
+    for t in tracks:
+        if not isinstance(t.get('name',''),str) or len(t.get('name',''))>90:raise ValueError("Invalid track name")
+        number(t.get('vol',.8),0,2)
+        if len(t.get('eq',[0,0,0]))!=3 or len(t.get('flags',[False,False]))!=2:raise ValueError("Invalid track controls")
+        for v in t.get('eq',[0,0,0]):number(v,-12,12)
+        if len(t['clips'])>1024:raise ValueError("Too many clips")
+        for c in t['clips']:
+            ident(c['id']);number(c['at'],0,28800);number(c['in'],0,3600);duration=number(c['len'],.000001,3600)
+            number(c.get('fadeIn',0),0,duration);number(c.get('fadeOut',0),0,duration);number(c.get('gainDb',0),-36,6)
+            if not isinstance(c.get('name'),str) or len(c['name'])>1024:raise ValueError("Invalid clip name")
+    if project.get('video'):
+        v=project['video'];ident(v['id']);number(v['duration'],.001,28800)
+        if v['ext'] not in ('mov','mp4'):raise ValueError("Invalid video")
+    if len(project.get('subtitles') or [])>10000 or len(project.get('markers') or [])>1000:raise ValueError("Project contains too many annotations")
 class Library:
     def __init__(self,root):
         self.root=Path(root);self.media=self.root/'Library';self.media.mkdir(parents=True,exist_ok=True)
@@ -246,9 +304,14 @@ class Library:
     def video(self,item):
         if item['ext'].lower() not in ('mp4','mov'):raise ValueError("Invalid video type")
         return self.media/(ident(item['id'])+'.'+item['ext'].lower())
-    def save_project(self,project,voice,target):
+    def save_project(self,project,voice,target,overwrite=False):
+        validate_project(project)
         target=Path(target);stage=target.with_name('.sinvox-'+uid()+'.sinvox')
-        if target.suffix.lower()!='.sinvox' or target.exists():raise ValueError("Choose a new .sinvox project folder")
+        if target.suffix.lower()!='.sinvox':raise ValueError("Choose a .sinvox project folder")
+        if target.exists():
+            if not overwrite or target.is_symlink() or getattr(target,'is_junction',lambda:False)():raise ValueError("Choose a new or confirmed .sinvox project")
+            old=json.loads(valid_file(target/'Project.json').read_text(encoding='utf8'))
+            if old.get('version')!=1:raise ValueError("Existing folder is not a recognized SinVox project")
         stage.mkdir();(stage/'Media').mkdir()
         try:
             for id in {c['id'] for t in project['tracks'] for c in t['clips']}:
@@ -256,16 +319,23 @@ class Library:
             if project.get('video'):
                 p=valid_file(self.video(project['video']));shutil.copyfile(p,stage/'Media'/p.name)
             atomic_text(stage/'Project.json',dumps(dict(version=1,project=project,voiceID=voice or None)))
-            os.replace(stage,target)
+            if target.exists():
+                backup=target.with_name('.sinvox-previous-'+uid())
+                os.replace(target,backup)
+                try:os.replace(stage,target)
+                except Exception:os.replace(backup,target);raise
+                shutil.rmtree(backup)
+            else:os.replace(stage,target)
         finally:
             if stage.exists():shutil.rmtree(stage)
     def open_project(self,source):
         source=Path(source)
-        if source.suffix.lower()!='.sinvox' or source.is_symlink() or (source/'Media').is_symlink():raise ValueError("Select a .sinvox folder")
+        if source.suffix.lower()!='.sinvox' or source.is_symlink() or (source/'Media').is_symlink() or getattr(source,'is_junction',lambda:False)() or getattr(source/'Media','is_junction',lambda:False)():raise ValueError("Select a .sinvox folder")
         manifest=valid_file(source/'Project.json')
         if manifest.stat().st_size>16*1024*1024:raise ValueError("Project too large")
         doc=json.loads(manifest.read_text(encoding='utf8'));p=doc['project'];tracks=p['tracks']
-        if doc['version']!=1 or not 1<=len(tracks)<=64:raise ValueError("Unsupported project")
+        if doc['version']!=1:raise ValueError("Unsupported project")
+        validate_project(p)
         ids={c['id'] for t in tracks for c in t['clips']};mapping={};created=[]
         try:
             for id in ids:

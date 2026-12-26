@@ -17,7 +17,8 @@ class MediaTest(unittest.TestCase):
             # Entirely synthetic portrait video, no third-party content.
             src=root/'source.mp4';target=root/'dubbed.mp4'
             run([ffmpeg_path(),'-v','error','-y','-f','lavfi','-i','color=blue:size=90x160:rate=24','-t','2','-c:v','libx264','-pix_fmt','yuv420p',src])
-            self.assertTrue(mux_video(src,pcm,target,2))
+            progress=[];self.assertTrue(mux_video(src,pcm,target,2,progress=progress.append));self.assertEqual(progress[-1],1)
+            self.assertGreater(len(progress),1)
             def hashes(p):
                 return [x['data_hash'] for x in json.loads(run([ffmpeg_path('ffprobe'),'-v','error','-select_streams','v:0','-show_packets','-show_data_hash','sha256','-of','json',p]))['packets']]
             self.assertEqual(hashes(src),hashes(target));self.assertEqual(len(hashes(src)),48)
