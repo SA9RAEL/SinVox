@@ -17,6 +17,8 @@
 
 </details>
 
+**Windows development preview:** [Windows source and setup](windows/README.md). It uses Qwen via PyTorch rather than Apple MLX; see verification status.
+
 ## What is SinVox?
 
 SinVox is a private, native audio workstation for creators who want to synthesize a voice they are authorized to use, edit the result in a multitrack timeline, sculpt the sound, then export audio or add it to a video. The local model runs on Apple silicon; recording and rendering need no cloud voice service.

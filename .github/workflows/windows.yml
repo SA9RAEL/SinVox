@@ -1,0 +1,36 @@
+name: Windows source preview
+on:
+  push:
+    branches: [windows-port, main]
+    paths:
+      - 'windows/**'
+      - '.github/workflows/windows.yml'
+      - 'index.html'
+      - 'studio.js'
+  pull_request:
+    paths: ['windows/**', '.github/workflows/windows.yml', 'index.html', 'studio.js']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows-tests:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONUTF8: '1'
+      SINVOX_DATA_ROOT: '${{ runner.temp }}\SinVox-smoke'
+      QTWEBENGINE_CHROMIUM_FLAGS: --disable-gpu
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: windows/requirements.txt
+      - name: Install editor dependencies
+        run: python -m pip install -r windows/requirements.txt
+      - name: Audio and project tests
+        run: python -m unittest discover -s windows/tests -v
+      - name: Launch Windows desktop editor
+        run: python -X faulthandler windows/app.py --smoke

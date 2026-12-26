@@ -42,3 +42,8 @@ models/
 *.icns
 
 .venv
+
+windows/.venv/
+windows/.venv
+windows/dist/
+windows/build/
