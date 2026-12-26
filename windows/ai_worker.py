@@ -83,14 +83,16 @@ def separate(j):
     from fractions import Fraction
     from safetensors import safe_open
     from safetensors.torch import load_file
-    from bs_roformer import MelBandRoformer
+    from vendor.roformer.model import MelBandRoformer
     f=STEMS_DIR/STEMS_FILE
     with safe_open(str(f),framework='pt') as sf:meta=sf.metadata()
     if meta.get('klass')!='MelBandRoformer':raise ValueError("Unexpected separator architecture")
     cfg=json.loads(meta['config']);args=set(inspect.signature(MelBandRoformer.__init__).parameters)
-    model=MelBandRoformer(**{k:v for k,v in cfg.items() if k in args})
-    model.load_state_dict(load_file(str(f)),strict=True)
-    device='cuda' if torch.cuda.is_available() else 'cpu';model.to(device).eval()
+    if set(cfg)-args:raise ValueError("Unexpected model configuration keys")
+    device='cuda' if torch.cuda.is_available() else 'cpu'
+    with torch.device('meta'):model=MelBandRoformer(**cfg)
+    model.load_state_dict(load_file(str(f)),strict=True,assign=True)
+    model.to(device).eval()
     sr,a=wavfile.read(j['reference'])
     from core import normalize
     x=normalize(a)
