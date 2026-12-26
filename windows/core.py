@@ -200,6 +200,26 @@ def mix(plan,end,sr,resolve,progress=lambda x:None,cancel=lambda:False,track_res
             spectra.append(meter)
         progress((i+1)/len(tracks))
     return out,peaks,spectra
+def loudness_blocks(samples,sr):
+    # Same BS.1770 K-filter parameters as the original SinVox native meter.
+    k=np.tan(np.pi*1681.974450955533/sr);q=.7071752369554196
+    vh=10**(3.999843853973347/20);vb=vh**.4996667741545416;d=1+k/q+k*k
+    b=np.array([(vh+vb*k/q+k*k)/d,2*(k*k-vh)/d,(vh-vb*k/q+k*k)/d])
+    a=np.array([1,2*(k*k-1)/d,(1-k/q+k*k)/d])
+    h=np.tan(np.pi*38.13547087602444/sr);hq=.5003270373238773;hd=1+h/hq+h*h
+    r=np.array([1,2*(h*h-1)/hd,(1-h/hq+h*h)/hd])
+    x=np.asarray(samples);x=x[:,None] if x.ndim==1 else x
+    step=max(1,round(sr*.1));z1=np.zeros((2,x.shape[1]));z2=z1.copy();energies=[]
+    for pos in range(0,len(x)-step+1,step):
+        y,z1=signal.lfilter(b,a,x[pos:pos+step],axis=0,zi=z1)
+        y,z2=signal.lfilter([1,-2,1],r,y,axis=0,zi=z2)
+        energies.append(np.mean(np.sum(y*y,axis=1)))
+    return np.convolve(energies,np.ones(4)/4,mode='valid') if len(energies)>=4 else np.array([])
+def integrated_lufs(blocks):
+    z=np.asarray(blocks);z=z[z>=10**((-70+.691)/10)]
+    if not len(z):return -100.
+    z=z[z>=np.mean(z)/10]
+    return float(-.691+10*np.log10(np.mean(z))) if len(z) else -100.
 def write_wav(path,sr,a,bits=16,channels=2):
     if bits not in (16,24,32) or channels not in (1,2):raise ValueError("Invalid export format")
     x=a.mean(axis=1) if channels==1 else a

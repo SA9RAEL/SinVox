@@ -34,6 +34,12 @@ class CoreTest(unittest.TestCase):
   self.lib.save_project(p,'',target);q,_=self.lib.open_project(target)
   self.assertNotEqual(q['tracks'][0]['clips'][0]['id'],self.id)
   self.assertEqual(self.lib.ref(q['tracks'][0]['clips'][0]['id']).read_bytes(),self.lib.ref(self.id).read_bytes())
+ def test_lufs(self):
+  sr=48000;t=np.arange(sr*2)/sr;a=np.sin(2*np.pi*997*t)*.7079
+  # Stereo reference, calibrated near -3 LUFS at this amplitude.
+  stereo=np.repeat(a[:,None],2,axis=1)
+  self.assertAlmostEqual(integrated_lufs(loudness_blocks(stereo,sr)),-3,delta=.2)
+  self.assertEqual(integrated_lufs(loudness_blocks(np.zeros_like(stereo),sr)),-100)
  def test_invalid(self):
   with self.assertRaises(ValueError):self.lib.ref('../outside')
   with self.assertRaises(InterruptedError):mix(self.plan(),3,48000,self.lib.ref,cancel=lambda:True)

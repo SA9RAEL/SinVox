@@ -13,7 +13,7 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe app.py
 ```
-Alternatively, run the supplied setup.ps1 under your normal PowerShell policy. Once installed, Run-SinVox.cmd launches the editor. No administrative privileges or disabling security protections are required.
+Alternatively, run the supplied setup.ps1 under your normal PowerShell policy. Run-SinVox.cmd can also bootstrap dependencies after confirmation, then launches the editor. No administrative privileges or disabling security protections are required.
 
 A fresh launch offers to install the optional Qwen runtime and model. The official full precision model is about 4.54 GB, not the smaller macOS MLX quantization. Dependencies require additional disk space. CPU is supported (slow); a compatible NVIDIA driver and CUDA-enabled PyTorch installation are recommended for faster generation. Follow [official PyTorch installation guidance](https://pytorch.org/get-started/locally/) if your installed runtime is CPU-only. A 16 GB or larger PC is recommended; memory/speed depends on model dtype and GPU. Model installation and reference audio remain separate. Qwen synthesis on Windows needs real-machine quality and performance acceptance; do not assume the Mac approved G0 reference sounds identical on PyTorch.
 
@@ -23,7 +23,7 @@ Data defaults to %LOCALAPPDATA%\SinVox, separate from the source checkout. Model
 
 - Shared multitrack editor: editing/crossfade/select/markers/loop, zoom, shortcut labels adapted for Ctrl/Alt, theme, script and local library.
 - Windows local sound devices, recording with timeline feedback, preview via PortAudio, non-destructive gain, fades and effects. Preview renders the selected remaining range on the CPU before starting; changing live controls restarts playback. See tests for verified DSP behavior. Long mixes are limited to 30 minutes per export to bound RAM.
-- WAV 16/24/32-bit float, mono/stereo, range; MP3 requires FFmpeg. FFmpeg video mux attempts compressed H.264/HEVC pass-through and falls back to H.264 encoding. Qt Multimedia preview is muted; extract original audio explicitly. Hardware encoder optimization and LUFS metering need separate Windows validation.
+- WAV 16/24/32-bit float, mono/stereo, range; MP3 requires FFmpeg. FFmpeg video mux attempts compressed H.264/HEVC pass-through and falls back to H.264 encoding. Qt Multimedia preview is muted; extract original audio explicitly. Sample-peak and gated BS.1770 integrated LUFS metering are available. Hardware encoder optimization needs separate Windows validation.
 - Compatible .sinvox folder packages: copy between systems. Voice profiles remain separate local data; macOS Audio Unit plugin settings are not rendered on Windows and cannot silently be ignored. Native Windows VST3 plugin hosting is not implemented; built-in DSP is available.
 - Qwen, Whisper, and Mel-Band RoFormer integrations have explicit local model-install paths. Full model downloads and GPU inference are not part of lightweight CI. The PyTorch model can differ audibly from the Mac MLX implementation.
 

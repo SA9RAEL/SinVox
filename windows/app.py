@@ -84,7 +84,7 @@ class NativeBridge(QObject):
         self.video_audio=QAudioOutput(self);self.video_audio.setMuted(True);self.player.setAudioOutput(self.video_audio);self.player.setVideoOutput(self.video_widget)
         self.refresh=QTimer(self);self.refresh.setInterval(100);self.refresh.timeout.connect(self.tick);self.refresh.start()
         self.restart=QTimer(self);self.restart.setSingleShot(True);self.restart.setInterval(220);self.restart.timeout.connect(lambda:self.emit('routeChanged'))
-        self.spectrum_track=-1;self.meter_data=None;self.spectrum_data=None
+        self.spectrum_track=-1;self.meter_data=None;self.spectrum_data=None;self.loudness_data=None
     def emit(self,*args):self.event.emit(dumps(list(args)))
     def job(self,fn,on_error):
         with self.jobs_lock:self.background_count+=1
@@ -143,10 +143,10 @@ class NativeBridge(QObject):
         if self.audio_stream:
             try:self.audio_stream.abort();self.audio_stream.close()
             except Exception:pass
-        self.audio_stream=None;self.play_data=None;self.meter_data=None;self.spectrum_data=None
-    def play(self,a,sr,token,loop=False,start=0,peaks=None,spectrum=None):
+        self.audio_stream=None;self.play_data=None;self.meter_data=None;self.spectrum_data=None;self.loudness_data=None
+    def play(self,a,sr,token,loop=False,start=0,peaks=None,spectrum=None,loudness=None):
         import sounddevice as sd
-        self.stop_play();self.play_data=a;self.play_sr=sr;self.play_cursor=min(len(a),max(0,round(start*sr)));self.play_loop=loop;self.meter_data=peaks;self.spectrum_data=spectrum
+        self.stop_play();self.play_data=a;self.play_sr=sr;self.play_cursor=min(len(a),max(0,round(start*sr)));self.play_loop=loop;self.meter_data=peaks;self.spectrum_data=spectrum;self.loudness_data=loudness
         device=sd.query_devices(self.output,'output');channels=max(1,min(2,int(device['max_output_channels'])))
         try:sd.check_output_settings(device=self.output,channels=channels,dtype='float32',samplerate=sr)
         except Exception:
@@ -174,12 +174,13 @@ class NativeBridge(QObject):
         def task():
             try:
                 a,peaks,spectra=mix(plan,end,48000,self.lib.ref,cancel=lambda:gen!=self.play_generation,track_results=True)
+                lufs=loudness_blocks(a,48000)
                 selected=self.spectrum_track;spec=None
                 if 0<=selected<len(plan['tracks']):
                     spec,_,_=mix(dict(position=plan['position'],tracks=[plan['tracks'][selected]]),end,48000,self.lib.ref,cancel=lambda:gen!=self.play_generation)
                 def begin():
                     if gen!=self.play_generation:return
-                    try:self.play(a,48000,token,loop_end is not None,start,spectra,spec)
+                    try:self.play(a,48000,token,loop_end is not None,start,spectra,spec,lufs)
                     except Exception as e:self.emit('mixError',token,str(e))
                 self.on_main(begin)
             except InterruptedError:pass
@@ -193,7 +194,10 @@ class NativeBridge(QObject):
         if self.play_data is not None:
             pos=self.play_cursor;chunk=self.play_data[max(0,pos-4800):pos];sr=self.play_sr
             if len(chunk):
-                self.emit('meter',db(np.max(np.abs(chunk))),-100,-100)
+                blocks=self.loudness_data
+                past=blocks[:max(0,int(pos/sr*10)-3)] if blocks is not None else []
+                momentary=-.691+10*np.log10(max(1e-30,past[-1])) if len(past) else -100
+                self.emit('meter',db(np.max(np.abs(chunk))),float(momentary),integrated_lufs(past))
                 if self.meter_data:
                     values=[];spec=[]
                     for tr in self.meter_data:
@@ -317,7 +321,7 @@ class NativeBridge(QObject):
                     if control.is_set():raise InterruptedError()
                     self.emit('exportProgress','save',0);os.replace(temp,target);self.last_export=target
                     if video:self.emit('videoExportDone',target.name,'passthrough' if copied else 'encoded')
-                    else:self.emit('exportDone',target.name,db(np.max(np.abs(out))),db(np.sqrt(np.mean(out**2))),-100)
+                    else:self.emit('exportDone',target.name,db(np.max(np.abs(out))),db(np.sqrt(np.mean(out**2))),integrated_lufs(loudness_blocks(out.mean(axis=1) if ch==1 else out,sr)))
             except InterruptedError:self.emit('exportCancelled')
             except Exception as e:self.emit('videoExportError',str(e)) if video else self.emit('mixError',token,str(e))
             finally:self.export_cancel=None;temp.unlink(missing_ok=True)
