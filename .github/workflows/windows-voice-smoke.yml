@@ -1,0 +1,42 @@
+name: Windows actual voice smoke
+on:
+  push:
+    branches: [windows-port]
+    paths: ['windows/tests/ai_smoke.py', '.github/workflows/windows-voice-smoke.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  qwen-cpu:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONUTF8: '1'
+      HF_HUB_DISABLE_TELEMETRY: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare editor-side test dependencies
+        run: python -m pip install numpy scipy
+      - name: Create non-personal synthetic voice reference
+        shell: powershell
+        run: |
+          Add-Type -AssemblyName System.Speech
+          $synth = New-Object System.Speech.Synthesis.SpeechSynthesizer
+          $synth.SetOutputToWaveFile("$env:RUNNER_TEMP\sinvox-ref.wav")
+          $synth.Speak("The weather is clear today. I am testing a local audio workstation.")
+          $synth.Dispose()
+      - name: Install and exercise actual Qwen voice model
+        shell: pwsh
+        run: |
+          python -u windows/tests/ai_smoke.py "$env:RUNNER_TEMP\sinvox-ref.wav" "$env:RUNNER_TEMP\sinvox-ai"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Diagnostics on failure
+        if: failure()
+        shell: pwsh
+        run: |
+          $log = "$env:RUNNER_TEMP\sinvox-ai\ai-setup.log"
+          if (Test-Path $log) { Get-Content $log -Tail 100 }
