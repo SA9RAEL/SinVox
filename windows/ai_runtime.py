@@ -16,7 +16,7 @@ class AI:
     def ready(self,name):
         try:
             d=self.directory(name);m=json.loads((d/'sinvox-ready.json').read_text());files=m['files']
-            return self.py.is_file() and bool(files) and all((d/n).is_file() and (d/n).stat().st_size==v for n,v in files.items())
+            return self.py.is_file() and (name!='whisper' or (self.venv/'installed-whisper-v2').exists()) and bool(files) and all((d/n).is_file() and (d/n).stat().st_size==v for n,v in files.items())
         except (OSError,ValueError,KeyError):return False
     def progress(self,name):
         d=self.directory(name)
@@ -33,9 +33,10 @@ class AI:
             self.root.mkdir(parents=True,exist_ok=True);log=self.root/'ai-setup.log'
             if name=='qwen':self.send('modelDownloadStage','Installing local PyTorch runtime…')
             if not self.py.is_file():run_logged([sys.executable,'-m','venv',self.venv],log)
-            flag=self.venv/('installed-'+name)
+            flag=self.venv/('installed-whisper-v2' if name=='whisper' else 'installed-'+name)
             if not flag.exists():
-                packages={'qwen':['qwen-tts==0.1.0'],'whisper':['faster-whisper>=1.1,<2'],'stems':['torch','bs-roformer','safetensors','scipy']}[name]
+                self.close();self.worker=None
+                packages={'qwen':['qwen-tts==0.1.0'],'whisper':['faster-whisper==1.2.1','av>=18.1.1,<19'],'stems':['torch','bs-roformer','safetensors','scipy']}[name]
                 run_logged([self.py,'-m','pip','install','--disable-pip-version-check','huggingface-hub>=0.30,<2',*packages],log);flag.touch()
             if name=='qwen':self.send('modelDownloadStage','Downloading model weights…')
             with log.open('ab') as f:
@@ -59,4 +60,7 @@ class AI:
                     return msg
             raise RuntimeError("Local AI process stopped")
     def close(self):
-        if self.worker and self.worker.poll() is None:self.worker.terminate()
+        if self.worker and self.worker.poll() is None:
+            self.worker.terminate()
+            try:self.worker.wait(timeout=5)
+            except subprocess.TimeoutExpired:self.worker.kill();self.worker.wait()

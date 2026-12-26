@@ -2,7 +2,7 @@ name: Windows optional AI integrations
 on:
   push:
     branches: [windows-port]
-    paths: ['windows/tests/optional_ai_smoke.py', '.github/workflows/windows-optional-ai.yml']
+    paths: ['windows/tests/optional_ai_smoke.py', 'windows/ai_runtime.py', 'windows/ai_worker.py', '.github/workflows/windows-optional-ai.yml']
   workflow_dispatch:
 permissions:
   contents: read
