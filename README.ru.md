@@ -1,7 +1,21 @@
 <p align="center"><img src="logo.png" alt="SinVox" width="116"></p>
 <h1 align="center">SinVox</h1>
-<p align="center"><strong>Одна студия. Твой голос. Твоя история.</strong><br>Локальная ИИ-озвучка, монтаж аудио и дубляж видео для macOS.</p>
+<p align="center"><strong>Одна студия. Твой голос. Твоя история.</strong><br>Локальная ИИ-озвучка, монтаж аудио и дубляж видео для macOS и Windows.</p>
 <p align="center"><a href="README.md">English README</a></p>
+
+## Выберите платформу / Скачать
+
+<p align="center">
+  <a href="https://github.com/SA9RAEL/SinVox/archive/refs/tags/v0.9.16.zip"><img alt="Скачать исходники macOS ZIP" src="https://img.shields.io/badge/Скачать-macOS%20%7C%20ZIP-4276d8?style=for-the-badge&logo=apple&logoColor=white"></a>
+  <a href="https://github.com/SA9RAEL/SinVox/archive/refs/tags/windows-v0.9.16-preview.zip"><img alt="Скачать исходники Windows ZIP" src="https://img.shields.io/badge/Скачать-Windows%20%7C%20ZIP-1683aa?style=for-the-badge"></a>
+</p>
+
+| Платформа | Скачать исходники | Ветка и установка |
+| --- | --- | --- |
+| macOS 14+, Apple Silicon | [v0.9.16 ZIP](https://github.com/SA9RAEL/SinVox/archive/refs/tags/v0.9.16.zip) | [main](https://github.com/SA9RAEL/SinVox/tree/main) · [Инструкция сборки](#сборка-из-исходников) |
+| Windows 10/11, x64 (тестовая версия) | [v0.9.16 preview ZIP](https://github.com/SA9RAEL/SinVox/archive/refs/tags/windows-v0.9.16-preview.zip) | [windows-port](https://github.com/SA9RAEL/SinVox/tree/windows-port) · [Инструкция и результаты тестов](https://github.com/SA9RAEL/SinVox/blob/windows-port/windows/README.md) |
+
+Это архивы с исходным кодом, не готовые установщики DMG/EXE. Обе версии предлагают отдельно загрузить локальную модель ИИ при первом запуске. Для Windows установите Python 3.12 x64 и запустите `windows/Run-SinVox.cmd`; для macOS используйте Xcode Command Line Tools и Python 3.13. На Windows CI прошли реальные тесты Qwen на русском и английском, Whisper и RoFormer на CPU; проверка физических устройств и GPU ещё предстоит.
 
 ![Интерфейс SinVox на синтетическом тестовом проекте](docs/screenshots/studio-dark.png)
 
@@ -15,7 +29,7 @@
 
 ## Возможности
 
-SinVox объединяет синтез согласованного голоса, многодорожечный монтаж, микшер, студийную обработку и озвучку видео. ИИ устанавливается локально и работает на Apple Silicon.
+SinVox объединяет синтез согласованного голоса, многодорожечный монтаж, микшер, студийную обработку и озвучку видео. ИИ устанавливается локально: Apple MLX на macOS, PyTorch на Windows. Подробное описание ниже относится к версии macOS; особенности Windows приведены в отдельной инструкции.
 
 | Раздел | Возможности |
 | --- | --- |
@@ -45,7 +59,7 @@ Apple Silicon M1 или новее; целевая версия macOS 14+. Дл�
 
 ## Лицензии и дальнейшие планы
 
-MLX, MLX Audio, Qwen и другие компоненты имеют собственные лицензии: [перечень и условия дистрибуции](docs/THIRD_PARTY.md). Исходный код SinVox распространяется по [лицензии MIT](LICENSE). После завершения проверки Mac-версии планируется Windows-порт с аналогичной функциональностью и отдельным ИИ-бэкендом Windows.
+MLX, MLX Audio, Qwen и другие компоненты имеют собственные лицензии: [перечень и условия дистрибуции](docs/THIRD_PARTY.md). Исходный код SinVox распространяется по [лицензии MIT](LICENSE). Windows-порт опубликован как проверенная тестовая версия исходников с отдельным ИИ-бэкендом PyTorch. Подписанный установщик Windows и проверка физических устройств пока предстоят.
 
 Публичный исходный код: https://github.com/SA9RAEL/SinVox. Личные аудиозаписи, проекты, модели и учётные данные не входят в репозиторий. Подписанный DMG будет отдельным релизом после проверки бинарных зависимостей и нотариального заверения.
 
