@@ -1,13 +1,28 @@
 <p align="center"><img src="logo.png" alt="SinVox" width="116"></p>
 <h1 align="center">SinVox</h1>
-<p align="center"><strong>One studio. Your voice. Your story.</strong><br>Local AI voice synthesis, audio editing and video dubbing for macOS.</p>
+<p align="center"><strong>One studio. Your voice. Your story.</strong><br>Local AI voice synthesis, audio editing and video dubbing for macOS and Windows.</p>
 <p align="center">
   <img alt="macOS 14+" src="https://img.shields.io/badge/macOS-14%2B-141720">
   <img alt="Apple silicon" src="https://img.shields.io/badge/Apple%20silicon-M1%2B-617bd1">
+  <img alt="Windows 10/11 x64" src="https://img.shields.io/badge/Windows-10%2F11%20x64-1683aa">
   <img alt="On-device AI" src="https://img.shields.io/badge/AI-on--device-169b80">
   <img alt="Release candidate" src="https://img.shields.io/badge/status-release%20candidate-ffb04c">
 </p>
 <p align="center"><a href="README.ru.md">🇷🇺 Русская версия</a></p>
+
+## Choose your platform / Download
+
+<p align="center">
+  <a href="https://github.com/SA9RAEL/SinVox/archive/refs/tags/v0.9.16.zip"><img alt="Download macOS source ZIP" src="https://img.shields.io/badge/Download-macOS%20%7C%20ZIP-4276d8?style=for-the-badge&logo=apple&logoColor=white"></a>
+  <a href="https://github.com/SA9RAEL/SinVox/archive/refs/tags/windows-v0.9.16-preview.zip"><img alt="Download Windows source ZIP" src="https://img.shields.io/badge/Download-Windows%20%7C%20ZIP-1683aa?style=for-the-badge"></a>
+</p>
+
+| Platform | Source download | Branch & setup |
+| --- | --- | --- |
+| macOS 14+, Apple Silicon | [v0.9.16 ZIP](https://github.com/SA9RAEL/SinVox/archive/refs/tags/v0.9.16.zip) | [main](https://github.com/SA9RAEL/SinVox/tree/main) · [Build instructions](#requirements--installation) |
+| Windows 10/11, x64 (source preview) | [v0.9.16 preview ZIP](https://github.com/SA9RAEL/SinVox/archive/refs/tags/windows-v0.9.16-preview.zip) | [windows-port](https://github.com/SA9RAEL/SinVox/tree/windows-port) · [Installation and test status](https://github.com/SA9RAEL/SinVox/blob/windows-port/windows/README.md) |
+
+These are source-code archives, not prebuilt DMG/EXE installers. Both editions download their local AI model separately after confirmation. Windows starts via `windows/Run-SinVox.cmd` after installing Python 3.12 x64; macOS requires Xcode Command Line Tools and Python 3.13 for the source build. The Windows preview has passed real Windows CI, including English/Russian Qwen synthesis, Whisper and RoFormer on CPU; physical-device and GPU validation is still pending.
 
 ![SinVox dark interface, synthetic demo project](docs/screenshots/studio-dark.png)
 
@@ -27,7 +42,7 @@
 
 ## What is SinVox?
 
-SinVox is a private, native audio workstation for creators who want to synthesize a voice they are authorized to use, edit the result in a multitrack timeline, sculpt the sound, then export audio or add it to a video. The local model runs on Apple silicon; recording and rendering need no cloud voice service.
+SinVox is a private, native audio workstation for creators who want to synthesize a voice they are authorized to use, edit the result in a multitrack timeline, sculpt the sound, then export audio or add it to a video. The local model runs through Apple MLX on macOS and PyTorch on Windows; recording and rendering need no cloud voice service. The detailed workflow and capabilities below describe the macOS edition; see the Windows guide for differences.
 
 ## The workflow
 
@@ -102,6 +117,7 @@ Dependency license metadata and distribution review are documented in [THIRD_PAR
 - [ ] Finish integrated voice-reference and separator acceptance testing, documentation, licensing and notarization
 - [x] Public macOS source repository
 - [ ] Signed and notarized macOS installer
-- [ ] Windows port with equivalent editing and a platform-compatible local inference backend
+- [x] Windows x64 source preview with platform-compatible local inference
+- [ ] Signed Windows installer and physical-device acceptance testing
 
 <p align="center"><strong>SinVox</strong> · Make the voice yours.</p>
