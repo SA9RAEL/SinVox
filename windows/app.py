@@ -32,6 +32,7 @@ def prepare_ui(dest):
     html=html.replace('Qwen3-TTS 1.7B Base 4-bit','Qwen3-TTS 1.7B Base (PyTorch)').replace('2.34 GB','~4.54 GB + runtime').replace('2331531515','4540000000')
     html=html.replace('на Mac','на компьютере').replace('your Mac','your PC').replace('macOS','Windows').replace('Finder','Explorer')
     # Native Windows title bar has its own chrome; do not leave macOS traffic-light padding.
+    html=html.replace('-apple-system','"Segoe UI",system-ui,sans-serif')
     html=html.replace('--window-chrome:28px','--window-chrome:0px').replace('clamp(80px,10.5vh,92px)','clamp(58px,7.5vh,76px)')
     js=js.replace('Qwen3-TTS 1.7B Base 4-bit','Qwen3-TTS 1.7B Base (PyTorch)').replace('2331531515','4540000000')
     js=js.replace("if(type==='modelDownloadProgress'){","if(type==='modelDownloadStage'){if(!modelDownloadDialog.open)modelDownloadDialog.showModal();modelDownloadBar.removeAttribute('value');modelDownloadBytes.textContent=a;return}\n if(type==='modelDownloadProgress'){")
@@ -479,10 +480,10 @@ def main():
                 d=fake.directory(name);d.mkdir(parents=True,exist_ok=True)
                 fake.py.parent.mkdir(parents=True,exist_ok=True);fake.py.touch()
                 w.bridge.emit('modelDownloadStage','Installing test runtime')
-                w.bridge.emit('modelDownloadProgress',1,2);time.sleep(1)
+                w.bridge.emit('modelDownloadProgress',1800000000,4540000000);time.sleep(1)
                 (d/'model.safetensors').write_bytes(b'ok')
                 (d/'sinvox-ready.json').write_text(json.dumps({'files':{'model.safetensors':2}}))
-                w.bridge.emit('modelDownloadProgress',2,2);time.sleep(.2)
+                w.bridge.emit('modelDownloadProgress',4540000000,4540000000);time.sleep(.2)
             fake.setup=fake_setup
             path=root/'synthetic.wav';sr=48000
             wavfile.write(path,sr,(np.sin(2*np.pi*437*np.arange(sr)/sr)*3000).astype(np.int16))
@@ -503,10 +504,11 @@ def main():
                             w.page.runJavaScript("modelOfferDialog.close()");w.bridge.import_audio(path,0,0)
                         elif stage==2:w.page.runJavaScript("modelOfferDialog.showModal();acceptModelOffer()")
                         elif stage==4:
-                            shot=os.environ.get('SINVOX_SMOKE_SCREENSHOT')
-                            if shot:
-                                w.repaint();w.grab().save(shot,'PNG')
-                            print('WINDOWS UI SMOKE OK: shared editor, prompt, native import, actual progress event and model ready state',flush=True);app.exit(0);return
+                            def finish():
+                                shot=os.environ.get('SINVOX_SMOKE_SCREENSHOT')
+                                if shot:w.grab().save(shot,'PNG')
+                                print('WINDOWS UI SMOKE OK: shared editor, prompt, native import, actual progress event and model ready state',flush=True);app.exit(0)
+                            QTimer.singleShot(1800,finish);return
                     if time.monotonic()-start>35:print(f'WINDOWS UI SMOKE FAILED at stage {stage}',file=sys.stderr);app.exit(3)
                     else:QTimer.singleShot(150,check)
                 w.page.runJavaScript(query,got)
