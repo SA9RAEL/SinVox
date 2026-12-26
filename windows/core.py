@@ -77,6 +77,15 @@ def probe_video(path):
     if not st:raise ValueError("File has no video")
     duration=number(data.get('format',{}).get('duration',st.get('duration',0)),.01,28800)
     return duration,st.get('codec_name','')
+def mux_video(source,pcm,target,end,cancel=lambda:False):
+    _,codec=probe_video(source)
+    flags=[ffmpeg_path(),'-v','error','-y','-i',source,'-i',pcm,'-map','0:v:0','-map','1:a:0','-c:a','aac','-b:a','256k','-t',str(end),'-movflags','+faststart']
+    if codec in ('h264','hevc'):
+        try:run(flags+['-c:v','copy',target],cancel);return True
+        except InterruptedError:raise
+        except RuntimeError:pass
+    run(flags+['-c:v','libx264','-preset','medium','-crf','18',target],cancel)
+    return False
 def db(x):return 20*math.log10(max(1e-7,float(x)))
 def gain(x):return 10**(float(x)/20)
 def resample(a,source,target):

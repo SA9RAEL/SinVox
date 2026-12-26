@@ -75,7 +75,7 @@ class NativeBridge(QObject):
     event=Signal(str);scheduled=Signal(object)
     def __init__(self,window,view,root,smoke=False):
         super().__init__();self.window=window;self.view=view;self.lib=Library(root);self.smoke=smoke
-        self.pool=concurrent.futures.ThreadPoolExecutor(max_workers=4);self.ai=AI(root,self.emit)
+        self.pool=concurrent.futures.ThreadPoolExecutor(max_workers=4);self.ai=AI(root,self.emit);self.background_count=0;self.jobs_lock=threading.Lock()
         self.scheduled.connect(lambda fn:fn(),Qt.ConnectionType.QueuedConnection)
         self.consent=set();self.model_busy=False;self.voice_busy=False;self.export_cancel=None;self.recording=None
         self.audio_stream=None;self.play_generation=0;self.play_cursor=0;self.play_data=None;self.play_sr=48000;self.play_loop=False
@@ -87,9 +87,12 @@ class NativeBridge(QObject):
         self.spectrum_track=-1;self.meter_data=None;self.spectrum_data=None
     def emit(self,*args):self.event.emit(dumps(list(args)))
     def job(self,fn,on_error):
+        with self.jobs_lock:self.background_count+=1
         def run_task():
             try:fn()
             except Exception as e:self.emit(*on_error,str(e)[:1000])
+            finally:
+                with self.jobs_lock:self.background_count-=1
         return self.pool.submit(run_task)
     def on_main(self,fn):self.scheduled.emit(fn)
     def pick(self,title,filter):
@@ -145,6 +148,11 @@ class NativeBridge(QObject):
         import sounddevice as sd
         self.stop_play();self.play_data=a;self.play_sr=sr;self.play_cursor=min(len(a),max(0,round(start*sr)));self.play_loop=loop;self.meter_data=peaks;self.spectrum_data=spectrum
         device=sd.query_devices(self.output,'output');channels=max(1,min(2,int(device['max_output_channels'])))
+        try:sd.check_output_settings(device=self.output,channels=channels,dtype='float32',samplerate=sr)
+        except Exception:
+            target_sr=int(device['default_samplerate']);a=resample(a,sr,target_sr)
+            self.play_cursor=round(start*target_sr);self.play_sr=target_sr;self.play_data=a;sr=target_sr
+            self.meter_data=None;self.spectrum_data=None
         if channels==1:a=a.mean(axis=1,keepdims=True)
         def callback(out,frames,when,status):
             if self.play_data is None:out.fill(0);raise sd.CallbackStop()
@@ -301,13 +309,7 @@ class NativeBridge(QObject):
                     if control.is_set():raise InterruptedError()
                     write_wav(pcm,sr,out,bits if fmt=='wav' else 16,ch)
                     if video:
-                        _,codec=probe_video(src);copied=False
-                        flags=[ffmpeg_path(),'-v','error','-y','-i',src,'-i',pcm,'-map','0:v:0','-map','1:a:0','-c:a','aac','-b:a','256k','-t',str(end),'-movflags','+faststart']
-                        if codec in ('h264','hevc'):
-                            try:run(flags+['-c:v','copy',temp],control.is_set);copied=True
-                            except InterruptedError:raise
-                            except RuntimeError:pass
-                        if not copied:run(flags+['-c:v','libx264','-preset','medium','-crf','18',temp],control.is_set)
+                        copied=mux_video(src,pcm,temp,end,control.is_set)
                         self.emit('videoExportProgress',1)
                     elif fmt=='mp3':
                         self.emit('exportProgress','encode',0);run([ffmpeg_path(),'-v','error','-y','-i',pcm,'-c:a','libmp3lame','-b:a',f'{bitrate}k',temp],control.is_set)
@@ -452,7 +454,7 @@ class Window(QMainWindow):
         self.page.settings().setAttribute(QWebEngineSettings.WebAttribute.LocalContentCanAccessRemoteUrls,False)
         self.view.load(QUrl.fromLocalFile(str(ui/'index.html')))
     def closeEvent(self,event):
-        if self.bridge.recording or self.bridge.voice_busy or self.bridge.model_busy or self.bridge.export_cancel:
+        if self.bridge.recording or self.bridge.voice_busy or self.bridge.model_busy or self.bridge.export_cancel or self.bridge.background_count:
             QMessageBox.information(self,'SinVox','Finish recording, model download or export before closing.');event.ignore();return
         self.bridge.close();event.accept()
 def main():
@@ -460,20 +462,46 @@ def main():
     smoke='--smoke' in sys.argv
     with tempfile.TemporaryDirectory(prefix='sinvox-ui-') as d:
         ui=Path(d);prepare_ui(ui)
-        root=local_data();root.mkdir(parents=True,exist_ok=True)
+        root=(ui/'smoke-data') if smoke else local_data();root.mkdir(parents=True,exist_ok=True)
         lock=QLockFile(str(root/'sinvox.lock'));lock.setStaleLockTime(0)
         if not lock.tryLock(0):return 2
         w=Window(root,ui,smoke);w.show()
         if smoke:
-            # Real Chromium/Qt entry point: confirm shared editor, channel, first-launch model prompt.
-            start=time.monotonic()
+            # Real Chromium/Qt window and bridge; generated tone, never real user media.
+            # Substitute a tiny local model fixture ONLY for simulated download progress.
+            fake=w.bridge.ai
+            def fake_setup(name):
+                d=fake.directory(name);d.mkdir(parents=True,exist_ok=True)
+                fake.py.parent.mkdir(parents=True,exist_ok=True);fake.py.touch()
+                w.bridge.emit('modelDownloadStage','Installing test runtime')
+                w.bridge.emit('modelDownloadProgress',1,2);time.sleep(1)
+                (d/'model.safetensors').write_bytes(b'ok')
+                (d/'sinvox-ready.json').write_text(json.dumps({'files':{'model.safetensors':2}}))
+                w.bridge.emit('modelDownloadProgress',2,2);time.sleep(.2)
+            fake.setup=fake_setup
+            path=root/'synthetic.wav';sr=48000
+            wavfile.write(path,sr,(np.sin(2*np.pi*437*np.arange(sr)/sr)*3000).astype(np.int16))
+            start=time.monotonic();stage=0
             def check():
+                nonlocal stage
+                query=[
+                    "Boolean(typeof ready!=='undefined'&&ready)&&modelOfferDialog.open&&tracks.length===3",
+                    "tracks[0].clips.length===1&&buffers.has(tracks[0].clips[0].id)&&!modelOfferDialog.open",
+                    "modelDownloadDialog.open&&Number(modelDownloadBar.value)>0",
+                    "!modelDownloadDialog.open&&!modelOfferDialog.open&&!modelRepair.disabled&&modelInfo.textContent.includes('локальная модель установлена')"
+                ][stage]
                 def got(v):
+                    nonlocal stage
                     if v is True:
-                        print('WINDOWS UI SMOKE OK: shared editor, native bridge, model offer',flush=True);app.exit(0)
-                    elif time.monotonic()-start>25:print('WINDOWS UI SMOKE FAILED',file=sys.stderr);app.exit(3)
-                    else:QTimer.singleShot(200,check)
-                w.page.runJavaScript("Boolean(window.ready || (typeof ready!=='undefined'&&ready)) && modelOfferDialog.open && tracks.length===3",got)
+                        stage+=1
+                        if stage==1:
+                            w.page.runJavaScript("modelOfferDialog.close()");w.bridge.import_audio(path,0,0)
+                        elif stage==2:w.page.runJavaScript("modelOfferDialog.showModal();acceptModelOffer()")
+                        elif stage==4:
+                            print('WINDOWS UI SMOKE OK: shared editor, prompt, native import, actual progress event and model ready state',flush=True);app.exit(0);return
+                    if time.monotonic()-start>35:print(f'WINDOWS UI SMOKE FAILED at stage {stage}',file=sys.stderr);app.exit(3)
+                    else:QTimer.singleShot(150,check)
+                w.page.runJavaScript(query,got)
             QTimer.singleShot(300,check)
         code=app.exec();w.bridge.close();lock.unlock();return code
 if __name__=='__main__':raise SystemExit(main())

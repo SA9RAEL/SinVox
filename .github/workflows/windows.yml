@@ -29,6 +29,11 @@ jobs:
           cache-dependency-path: windows/requirements.txt
       - name: Install editor dependencies
         run: python -m pip install -r windows/requirements.txt
+      - name: Ensure FFmpeg is available
+        shell: pwsh
+        run: |
+          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) { choco install ffmpeg --no-progress -y; if ($LASTEXITCODE) { exit $LASTEXITCODE }; $env:PATH += ";C:\ProgramData\chocolatey\bin" }
+          ffmpeg -version
       - name: Audio and project tests
         run: python -m unittest discover -s windows/tests -v
       - name: Launch Windows desktop editor
