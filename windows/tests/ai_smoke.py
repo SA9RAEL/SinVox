@@ -26,6 +26,10 @@ def main():
         sr,data=wave_read(out);peak=np.max(np.abs(normalize(data)))
         assert 0.25<result['duration']<20 and peak>.001 and sr>=16000
         print('Actual Qwen synthesis OK:',round(result['duration'],2),'sec at',sr,'Hz; peak',float(peak),flush=True)
+        russian=root/'test-russian.wav'
+        result=ai.request('render',reference=str(ref),transcript='The weather is clear today. I am testing a local audio workstation.',text='Привет! Это проверка синтеза речи.',language='russian',temperature=.65,natural=True,clean='tone',output=str(russian))
+        sr,data=wave_read(russian);assert .25<result['duration']<20 and np.max(np.abs(normalize(data)))>.001
+        print('Actual Russian Qwen synthesis OK:',round(result['duration'],2),'sec at',sr,'Hz',flush=True)
     finally:
         ai.close()
 if __name__=='__main__':main()
