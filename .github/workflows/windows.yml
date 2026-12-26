@@ -19,7 +19,6 @@ jobs:
     env:
       PYTHONDONTWRITEBYTECODE: '1'
       PYTHONUTF8: '1'
-      SINVOX_DATA_ROOT: '${{ runner.temp }}\SinVox-smoke'
       QTWEBENGINE_CHROMIUM_FLAGS: --disable-gpu
     steps:
       - uses: actions/checkout@v4
@@ -33,4 +32,6 @@ jobs:
       - name: Audio and project tests
         run: python -m unittest discover -s windows/tests -v
       - name: Launch Windows desktop editor
+        env:
+          SINVOX_DATA_ROOT: '${{ runner.temp }}\SinVox-smoke'
         run: python -X faulthandler windows/app.py --smoke
