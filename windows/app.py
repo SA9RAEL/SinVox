@@ -503,6 +503,9 @@ def main():
                             w.page.runJavaScript("modelOfferDialog.close()");w.bridge.import_audio(path,0,0)
                         elif stage==2:w.page.runJavaScript("modelOfferDialog.showModal();acceptModelOffer()")
                         elif stage==4:
+                            shot=os.environ.get('SINVOX_SMOKE_SCREENSHOT')
+                            if shot:
+                                w.repaint();w.grab().save(shot,'PNG')
                             print('WINDOWS UI SMOKE OK: shared editor, prompt, native import, actual progress event and model ready state',flush=True);app.exit(0);return
                     if time.monotonic()-start>35:print(f'WINDOWS UI SMOKE FAILED at stage {stage}',file=sys.stderr);app.exit(3)
                     else:QTimer.singleShot(150,check)

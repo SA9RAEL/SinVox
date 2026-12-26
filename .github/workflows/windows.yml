@@ -39,4 +39,11 @@ jobs:
       - name: Launch Windows desktop editor
         env:
           SINVOX_DATA_ROOT: '${{ runner.temp }}\SinVox-smoke'
+          SINVOX_SMOKE_SCREENSHOT: '${{ runner.temp }}\sinvox-windows.png'
         run: python -X faulthandler windows/app.py --smoke
+      - name: Save synthetic Windows UI screenshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: sinvox-windows-preview
+          path: ${{ runner.temp }}\sinvox-windows.png
+          if-no-files-found: warn
