@@ -13,14 +13,14 @@
 ## Choose your platform / Download
 
 <p align="center">
-  <a href="https://github.com/SA9RAEL/SinVox/archive/refs/tags/v0.9.16.zip"><img alt="Download macOS source ZIP" src="https://img.shields.io/badge/Download-macOS%20%7C%20ZIP-4276d8?style=for-the-badge&logo=apple&logoColor=white"></a>
-  <a href="https://github.com/SA9RAEL/SinVox/archive/refs/tags/windows-v0.9.16-preview.zip"><img alt="Download Windows source ZIP" src="https://img.shields.io/badge/Download-Windows%20%7C%20ZIP-1683aa?style=for-the-badge"></a>
+  <a href="https://github.com/SA9RAEL/SinVox/archive/refs/tags/v0.9.18.zip"><img alt="Download macOS source ZIP" src="https://img.shields.io/badge/Download-macOS%20%7C%20ZIP-4276d8?style=for-the-badge&logo=apple&logoColor=white"></a>
+  <a href="https://github.com/SA9RAEL/SinVox/archive/refs/tags/windows-v0.9.18-preview.zip"><img alt="Download Windows source ZIP" src="https://img.shields.io/badge/Download-Windows%20%7C%20ZIP-1683aa?style=for-the-badge"></a>
 </p>
 
 | Platform | Source download | Branch & setup |
 | --- | --- | --- |
-| macOS 14+, Apple Silicon | [v0.9.16 ZIP](https://github.com/SA9RAEL/SinVox/archive/refs/tags/v0.9.16.zip) | [main](https://github.com/SA9RAEL/SinVox/tree/main) · [Build instructions](#requirements--installation) |
-| Windows 10/11, x64 (source preview) | [v0.9.16 preview ZIP](https://github.com/SA9RAEL/SinVox/archive/refs/tags/windows-v0.9.16-preview.zip) | [windows-port](https://github.com/SA9RAEL/SinVox/tree/windows-port) · [Installation and test status](https://github.com/SA9RAEL/SinVox/blob/windows-port/windows/README.md) |
+| macOS 14+, Apple Silicon | [v0.9.18 ZIP](https://github.com/SA9RAEL/SinVox/archive/refs/tags/v0.9.18.zip) | [main](https://github.com/SA9RAEL/SinVox/tree/main) · [Build instructions](#requirements--installation) |
+| Windows 10/11, x64 (source preview) | [v0.9.18 preview ZIP](https://github.com/SA9RAEL/SinVox/archive/refs/tags/windows-v0.9.18-preview.zip) | [windows-port](https://github.com/SA9RAEL/SinVox/tree/windows-port) · [Installation and test status](https://github.com/SA9RAEL/SinVox/blob/windows-port/windows/README.md) |
 
 These are source-code archives, not prebuilt DMG/EXE installers. Both editions download their local AI model separately after confirmation. Windows starts via `windows/Run-SinVox.cmd` after installing Python 3.12 x64; macOS requires Xcode Command Line Tools and Python 3.13 for the source build. The Windows preview has passed real Windows CI, including English/Russian Qwen synthesis, Whisper and RoFormer on CPU; physical-device and GPU validation is still pending.
 
