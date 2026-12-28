@@ -156,29 +156,47 @@ class Bridge:NSObject, WKScriptMessageHandler, NSApplicationDelegate {
    let ready=sizes.allSatisfy{$0>0}
    send(["modelStatus",ready,sizes.reduce(0,+),voiceEngine=="chatterbox" ? "multilingual v3":"base",modelDownloading,worker.warm,voiceEngine])
  }
- func localTranscript(profile:String,locale:String,token:String){
-   let source=ref(profile),model=root.appendingPathComponent("models/whisper-base")
-   guard FileManager.default.fileExists(atPath:model.appendingPathComponent("weights.npz").path) || FileManager.default.fileExists(atPath:model.appendingPathComponent("model.safetensors").path) else{recognizeLocalFile(source,locale:locale,token:token);return}
-   guard speechTask==nil,speechRequest==nil,!worker.isBusy else{send(["transcriptError",token,"Дождитесь завершения текущей обработки."]);return}
-   guard ["ru-RU","en-US"].contains(locale),FileManager.default.fileExists(atPath:source.path) else{send(["transcriptError",token,"Аудиофайл или язык недоступны."]);return}
+ func localTranscript(profile:String,locale:String,token:String,engine:String="whisper",provider:String=""){
+   localFileTranscript(ref(profile),locale:locale,token:token,engine:engine,provider:provider)
+ }
+ func localFileTranscript(_ source:URL,locale:String,token:String,engine:String="whisper",provider:String="",subtitles:Bool=false,temporary:Bool=false){
+   let event=subtitles ? "videoTranscriptError":"transcriptError"
+   let model=root.appendingPathComponent("models/whisper-base")
+   let hasWhisper=FileManager.default.fileExists(atPath:model.appendingPathComponent("weights.npz").path) || FileManager.default.fileExists(atPath:model.appendingPathComponent("model.safetensors").path)
+   guard hasWhisper || engine=="external" else{recognizeLocalFile(source,locale:locale,token:token,subtitles:subtitles,temporary:temporary);return}
+   guard speechTask==nil,speechRequest==nil,!worker.isBusy else{if temporary{try? FileManager.default.removeItem(at:source)};send([event,token,"Дождитесь завершения текущей обработки."]);return}
+   guard ["ru-RU","en-US","vi-VN"].contains(locale),FileManager.default.fileExists(atPath:source.path) else{if temporary{try? FileManager.default.removeItem(at:source)};send([event,token,"Аудиофайл или язык недоступны."]);return}
    _=worker.unloadIfIdle();speechRequest=token
    let dest=output.appendingPathComponent(".transcript-"+UUID().uuidString+".json")
    transcriptionQueue.async {
      defer{try? FileManager.default.removeItem(at:dest)}
      do{
-       let task=Process();runtime.process(task,script:"transcribe_local.py",args:[source.path,model.path,locale=="ru-RU" ? "ru":"en",dest.path])
+       let task=Process();runtime.process(task,script:"transcribe_local.py",args:[source.path,model.path,locale=="ru-RU" ? "ru":locale=="vi-VN" ? "vi":"en",dest.path,engine,provider,subtitles ? "cues":"text"])
        task.standardOutput=FileHandle.nullDevice;task.standardError=FileHandle.nullDevice
        try task.run();task.waitUntilExit()
-       guard task.terminationStatus==0,let result=try JSONSerialization.jsonObject(with:Data(contentsOf:dest)) as? [String:Any],let text=result["text"] as? String,!text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{throw NSError(domain:"SinVox.Whisper",code:1,userInfo:[NSLocalizedDescriptionKey:"Речь распознана ненадёжно. Прослушайте запись и введите точный текст вручную."])}
-       DispatchQueue.main.async{guard self.speechRequest==token else{return};self.speechRequest=nil;self.send(["transcriptDone",token,text.trimmingCharacters(in:.whitespacesAndNewlines)])}
-     }catch{DispatchQueue.main.async{if self.speechRequest==token{self.speechRequest=nil;self.send(["transcriptError",token,error.localizedDescription])}}}
+       guard task.terminationStatus==0,let result=try JSONSerialization.jsonObject(with:Data(contentsOf:dest)) as? [String:Any] else{throw NSError(domain:"SinVox.ASR",code:1,userInfo:[NSLocalizedDescriptionKey:"Речь распознана ненадёжно."])}
+       let used=result["engine"] as? String == "external" ? "TinyASR":"Whisper"
+       if subtitles {
+         guard let cues=result["cues"] as? [[String:Any]],!cues.isEmpty,let data=try? JSONSerialization.data(withJSONObject:cues),let json=String(data:data,encoding:.utf8) else{throw NSError(domain:"SinVox.ASR",code:2,userInfo:[NSLocalizedDescriptionKey:"Не найдены субтитры."])}
+         DispatchQueue.main.async{if temporary{try? FileManager.default.removeItem(at:source)};guard self.speechRequest==token else{return};self.speechRequest=nil;self.send(["videoTranscriptDone",token,json,used])}
+       }else{
+         guard let text=result["text"] as? String,!text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{throw NSError(domain:"SinVox.ASR",code:3,userInfo:[NSLocalizedDescriptionKey:"Речь распознана ненадёжно. Прослушайте запись и введите точный текст вручную."])}
+         DispatchQueue.main.async{if temporary{try? FileManager.default.removeItem(at:source)};guard self.speechRequest==token else{return};self.speechRequest=nil;self.send(["transcriptDone",token,text.trimmingCharacters(in:.whitespacesAndNewlines),used])}
+       }
+     }catch{DispatchQueue.main.async{
+       guard self.speechRequest==token else{if temporary{try? FileManager.default.removeItem(at:source)};return}
+       self.speechRequest=nil
+       // Preserve the native Apple Speech fallback if external/Whisper is unavailable for subtitles or lacks local weights.
+       if subtitles || !hasWhisper {self.recognizeLocalFile(source,locale:locale,token:token,subtitles:subtitles,temporary:temporary)}
+       else {if temporary{try? FileManager.default.removeItem(at:source)};self.send([event,token,error.localizedDescription])}
+     }}
    }
  }
  func recognizeLocalFile(_ url:URL,locale:String,token:String,subtitles:Bool=false,temporary:Bool=false){
    let event=subtitles ? "videoTranscriptError":"transcriptError"
    func cleanup(){if temporary{try? FileManager.default.removeItem(at:url)}}
    guard speechTask==nil,speechRequest==nil else {cleanup();send([event,token,"Расшифровка уже выполняется."]);return}
-   guard ["ru-RU","en-US"].contains(locale),let recognizer=SFSpeechRecognizer(locale:Locale(identifier:locale)),recognizer.supportsOnDeviceRecognition else{
+   guard ["ru-RU","en-US","vi-VN"].contains(locale),let recognizer=SFSpeechRecognizer(locale:Locale(identifier:locale)),recognizer.supportsOnDeviceRecognition else{
      cleanup();send([event,token,"Локальное распознавание этого языка недоступно. Облачная отправка не используется."]);return
    }
    guard FileManager.default.fileExists(atPath:url.path) else {cleanup();send([event,token,"Аудиофайл не найден."]);return}
@@ -206,8 +224,8 @@ class Bridge:NSObject, WKScriptMessageHandler, NSApplicationDelegate {
                  if words.isEmpty{start=at};end=to;words.append(part.substring)
                }
                if !words.isEmpty {cues.append(.init(start:start,end:max(start+0.1,end),text:words.joined(separator:" ")))}
-               if let data=try? JSONEncoder().encode(cues){self.send(["videoTranscriptDone",token,String(data:data,encoding:.utf8)!])}
-             }else{self.send(["transcriptDone",token,result.bestTranscription.formattedString])}
+               if let data=try? JSONEncoder().encode(cues){self.send(["videoTranscriptDone",token,String(data:data,encoding:.utf8)!,"Apple Speech"])}
+             }else{self.send(["transcriptDone",token,result.bestTranscription.formattedString,"Apple Speech"])}
            }else if let error=error {
              self.speechTask=nil;self.speechRecognizer=nil;self.speechRequest=nil
              cleanup();self.send([event,token,error.localizedDescription])
@@ -485,16 +503,19 @@ class Bridge:NSObject, WKScriptMessageHandler, NSApplicationDelegate {
       }catch{send(["videoAudioError",a[2],error.localizedDescription])}
     case "videoTranscribe":
       guard a.count>=4 else{return}
+      let engine=a.count>4 && a[4]=="external" ? "external":"whisper",provider=a.count>5 ? a[5]:""
       guard speechTask==nil,speechRequest==nil else{send(["videoTranscriptError",a[3],"Расшифровка уже выполняется."]);return}
       do {
         let item=try JSONDecoder().decode(StudioVideo.self,from:Data(a[1].utf8));try item.validate()
         let uri=videoURL(item);try ProjectPackage.regularFile(uri)
         let target=output.appendingPathComponent(".transcribe-"+UUID().uuidString+".m4a"),locale=a[2],token=a[3]
-        guard let recognizer=SFSpeechRecognizer(locale:Locale(identifier:locale)),recognizer.supportsOnDeviceRecognition else{send(["videoTranscriptError",token,"Локальное распознавание недоступно."]);return}
+        guard ["ru-RU","en-US","vi-VN"].contains(locale) else{send(["videoTranscriptError",token,"Язык не поддерживается."]);return}
         renderingQueue.async {
           do{
             try VideoRender.extractAudio(from:uri,to:target,cancel:{false})
-            DispatchQueue.main.async{self.recognizeLocalFile(target,locale:locale,token:token,subtitles:true,temporary:true)}
+            DispatchQueue.main.async{
+              self.localFileTranscript(target,locale:locale,token:token,engine:engine,provider:provider,subtitles:true,temporary:true)
+            }
           }catch{try? FileManager.default.removeItem(at:target);DispatchQueue.main.async{self.send(["videoTranscriptError",token,error.localizedDescription])}}
         }
       }catch{send(["videoTranscriptError",a[3],error.localizedDescription])}
@@ -867,7 +888,7 @@ class Bridge:NSObject, WKScriptMessageHandler, NSApplicationDelegate {
       }
     case "transcribe":
       guard a.count>=4 else{return}
-      localTranscript(profile:a[1],locale:a[2],token:a[3])
+      localTranscript(profile:a[1],locale:a[2],token:a[3],engine:a.count>4 && a[4]=="external" ? "external":"whisper",provider:a.count>5 ? a[5]:"")
     case "renderBatch":
       guard a.count>=2 else{return}
       do {renderBatch(try JSONDecoder().decode([SpeechJob].self,from:Data(a[1].utf8)))}
