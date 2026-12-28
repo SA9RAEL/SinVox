@@ -121,3 +121,8 @@ Dependency license metadata and distribution review are documented in [THIRD_PAR
 - [ ] Signed Windows installer and physical-device acceptance testing
 
 <p align="center"><strong>SinVox</strong> · Make the voice yours.</p>
+
+
+## Local ASR · TinyASR / Whisper (0.9.18)
+
+On macOS Apple Silicon, select TinyASR in Preferences → Local ASR; its independent GPL component and models download automatically on first recognition. No executable picker, and audio stays local. Russian, English, Vietnamese; Whisper fallback. On Windows, TinyASR is not released yet; use local Whisper. [Setup, verification and licensing](docs/LOCAL-ASR.md) · [Independent GPL provider release](https://github.com/SA9RAEL/SinVox-TinyASR-Provider/releases/tag/v0.1.0).

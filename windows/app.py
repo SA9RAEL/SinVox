@@ -17,6 +17,7 @@ from core import *
 from ai_runtime import AI
 
 SOURCE=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(SOURCE))
 AUDIO_FILTER="Audio (*.wav *.mp3 *.m4a *.aac *.flac *.ogg *.aiff *.aif *.opus);;All files (*)"
 VIDEO_FILTER="Video (*.mp4 *.mov)"
 def local_data():
@@ -31,6 +32,9 @@ def prepare_ui(dest):
     html=html.replace('<script src="studio.js"></script>','<script src="qrc:///qtwebchannel/qwebchannel.js"></script><script src="bridge.js"></script><script src="studio.js"></script>')
     html=html.replace('Qwen3-TTS 1.7B Base 4-bit','Qwen3-TTS 1.7B Base (PyTorch)').replace('2.34 GB','~4.54 GB + runtime').replace('2331531515','4540000000')
     html=html.replace('на Mac','на компьютере').replace('your Mac','your PC').replace('macOS','Windows').replace('Finder','Explorer')
+    # No native Windows provider asset has passed inference validation yet.
+    html=html.replace('<option value=external>TinyASR</option>','<option value=external disabled>TinyASR (пока недоступен)</option>')
+    html=html.replace('При первом использовании загрузятся компоненты (~80 МБ).','Компонент TinyASR для Windows ещё не выпущен; сейчас используется Whisper.')
     # Native Windows title bar has its own chrome; do not leave macOS traffic-light padding.
     html=html.replace('-apple-system','"Segoe UI",system-ui,sans-serif')
     html=html.replace('--window-chrome:28px','--window-chrome:0px').replace('clamp(80px,10.5vh,92px)','clamp(58px,7.5vh,76px)')
@@ -274,14 +278,29 @@ class NativeBridge(QObject):
                 self.emit('batchDone',dumps(takes),str(e)) if batch else self.emit('error',str(e))
             finally:self.voice_busy=False
         self.pool.submit(task)
-    def transcript(self,src,lang,token,video=False):
-        if not self.ai.ready('whisper') and not self.confirm('Install local Whisper?','The speech-recognition model is downloaded once; recordings never leave this computer.'):
-            self.emit('videoTranscriptError' if video else 'transcriptError',token,'Cancelled');return
-        def task():
-            self.ai.setup('whisper')
-            result=self.ai.request('transcribe',reference=str(src),language=lang)['cues']
-            self.emit('videoTranscriptDone' if video else 'transcriptDone',token,dumps(result) if video else ' '.join(c['text'] for c in result))
-        self.job(task,['videoTranscriptError' if video else 'transcriptError',token])
+    def transcript(self,src,lang,token,video=False,engine="whisper",provider=""):
+        event='videoTranscriptError' if video else 'transcriptError'
+        done='videoTranscriptDone' if video else 'transcriptDone'
+        language={'ru-RU':'ru','en-US':'en','vi-VN':'vi'}.get(lang)
+        if not language:
+            self.emit(event,token,'Unsupported language');return
+        def finish(result,used):
+            if not result:raise RuntimeError("No speech recognized")
+            self.emit(done,token,dumps(result) if video else ' '.join(c['text'] for c in result),used)
+        def fallback():
+            if not self.ai.ready('whisper') and not self.confirm('Install local Whisper?','The speech-recognition model is downloaded once; recordings never leave this computer.'):
+                self.emit(event,token,'Cancelled');return
+            def task():
+                self.ai.setup('whisper')
+                finish(self.ai.request('transcribe',reference=str(src),language=lang)['cues'],'Whisper')
+            self.job(task,[event,token])
+        if engine!='external':fallback();return
+        def external():
+            from managed_asr import transcribe
+            result=transcribe(self.lib.root,src,language,mode='external',executable=provider)
+            if result:finish(result,'TinyASR')
+            else:self.on_main(fallback)
+        self.job(external,[event,token])
     def split(self,job,id,mode):
         if mode not in ('both','vocals','instrumental'):raise ValueError("Invalid separator mode")
         if not self.ai.ready('stems') and not self.confirm('Install Mel-Band RoFormer?','The MIT-licensed separator downloads its model separately. Audio is processed locally.'):
@@ -411,7 +430,7 @@ class NativeBridge(QObject):
                     run([ffmpeg_path(),'-v','error','-y','-i',src,'-vn','-ac','2','-c:a','pcm_s16le',p]);id=self.lib.store(p);p.unlink(missing_ok=True)
                     self.emit('videoAudioDone',a[2],id,dumps(waveform(self.lib.ref(id))),'Video audio')
                 self.job(task,['videoAudioError',a[2]])
-            elif cmd=='videoTranscribe':self.transcript(self.lib.video(json.loads(a[1])),a[2],a[3],True)
+            elif cmd=='videoTranscribe':self.transcript(self.lib.video(json.loads(a[1])),a[2],a[3],True,a[4] if len(a)>4 else 'whisper',a[5] if len(a)>5 else '')
             elif cmd=='exportVideo':self.export(a,True)
             elif cmd=='openSRT':
                 p=self.pick('Open subtitles','Subtitles (*.srt)')
@@ -429,7 +448,7 @@ class NativeBridge(QObject):
             elif cmd=='render':
                 self.synth([dict(text=a[1],profile=a[2],transcript=a[3],language='russian',natural=a[5]!='false',temperature=float(a[6]),clean=a[7])],False)
             elif cmd=='renderBatch':self.synth(json.loads(a[1]),True)
-            elif cmd=='transcribe':self.transcript(self.lib.ref(a[1]),a[2],a[3])
+            elif cmd=='transcribe':self.transcript(self.lib.ref(a[1]),a[2],a[3],False,a[4] if len(a)>4 else 'whisper',a[5] if len(a)>5 else '')
             elif cmd=='splitClip':self.split(a[1],a[2],a[4] if len(a)>4 else 'both')
             elif cmd=='cleanupClip':
                 def task():

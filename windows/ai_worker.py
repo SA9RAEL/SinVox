@@ -74,7 +74,7 @@ def transcribe(j):
     global whisper
     from faster_whisper import WhisperModel
     if whisper is None:whisper=WhisperModel(str(WHISPER_DIR),device='cpu',compute_type='int8',local_files_only=True)
-    segments,_=whisper.transcribe(j['reference'],language='ru' if j['language']=='ru-RU' else 'en',vad_filter=True,task='transcribe',condition_on_previous_text=False)
+    segments,_=whisper.transcribe(j['reference'],language={'ru-RU':'ru','en-US':'en','vi-VN':'vi'}[j['language']],vad_filter=True,task='transcribe',condition_on_previous_text=False)
     return {'cues':[{'start':s.start,'end':s.end,'text':s.text.strip()} for s in segments if s.text.strip()]}
 def separate(j):
     import numpy as np,torch
